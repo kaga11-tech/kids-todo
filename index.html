@@ -85,118 +85,151 @@
             measurementId: "G-RQERT58PHR"
         };
 
-        firebase.initializeApp(firebaseConfig);
-        const db = firebase.database();
+    // Firebaseの初期化
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
 
-        const praiseWords = ["すごいね！", "やったね！", "いいね！", "花丸！", "さすが！", "頑張ってるね！", "かっこいい！", "素敵だね！"];
-        const holidays = { "2026-01-01": "元日", "2026-01-12": "成人の日", "2026-02-11": "建国記念の日" };
-        
-        let completedCount = 0;
-        let totalTasksCount = 0;
-        const now = new Date();
-        const todayDate = now.getDate();
+    // 音楽の準備（フリー音源）
+    const completeSound = new Audio('https://actions.google.com/sounds/v1/cartoon/clime_up_the_ladder.ogg');
+    const allClearSound = new Audio('https://actions.google.com/sounds/v1/cartoon/congrats.ogg');
 
-        // 初期表示設定（日付タイトル）
-        const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-        const todayKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-        let titleHtml = `${now.getMonth()+1}<ruby>月<rt>がつ</rt></ruby>${now.getDate()}<ruby>日<rt>にち</rt></ruby>（${weekdays[now.getDay()]}）の<ruby>予定<rt>よてい</rt></ruby>`;
-        if (holidays[todayKey]) titleHtml += `<span class="holiday-label">（${holidays[todayKey]}）</span>`;
-        document.getElementById('today-title').innerHTML = titleHtml;
+    const praiseWords = ["すごいね！", "やったね！", "いいね！", "花丸！", "さすが！", "頑張ってるね！", "かっこいい！", "素敵だね！"];
+    const holidays = { "2026-01-01": "元日", "2026-01-12": "成人の日", "2026-02-11": "建国記念の日" };
+    
+    let completedCount = 0;
+    let totalTasksCount = 0;
+    let completedTasksStatus = {}; 
+    const now = new Date();
+    const todayDate = now.getDate();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
 
-        // Firebaseから設定を読み込む
-        db.ref('settings').on('value', (snapshot) => {
-            const data = snapshot.val();
-            if (!data) return;
+    // 日付タイトルの表示
+    const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+    let titleHtml = `${now.getMonth()+1}<ruby>月<rt>がつ</rt></ruby>${now.getDate()}<ruby>日<rt>にち</rt></ruby>（${weekdays[now.getDay()]}）の<ruby>予定<rt>よてい</rt></ruby>`;
+    if (holidays[todayKey]) titleHtml += `<span class="holiday-label">（${holidays[todayKey]}）</span>`;
+    document.getElementById('today-title').innerHTML = titleHtml;
 
-            // TODOリストの生成
-            const todoList = document.getElementById('todo-list');
-            todoList.innerHTML = '';
-            completedCount = 0;
-            totalTasksCount = data.tasks ? data.tasks.length : 0;
+    // 1. Firebaseから設定と「今日の進み具合」をリアルタイムに読み込む
+    db.ref().on('value', (snapshot) => {
+        const allData = snapshot.val();
+        if (!allData) return;
 
-            if (data.tasks) {
-                data.tasks.forEach(t => {
-                    const div = document.createElement('div');
-                    div.className = 'task-item';
-                    div.onclick = function() { completeTask(this); };
-                    div.innerHTML = `<span class="text-line"><ruby>${t.kanji}<rt>${t.yomi}</rt></ruby>${t.suffix}</span><div class="check-btn"></div>`;
-                    todoList.appendChild(div);
-                });
-            }
+        const data = allData.settings;
+        const progress = allData.progress ? allData.progress[todayKey] : null;
+        completedTasksStatus = progress || {};
 
-            // スタンプリストの生成
-            const stampList = document.getElementById('stamp-list');
-            stampList.innerHTML = '';
-            if (data.stamps) {
-                data.stamps.forEach(src => {
-                    const img = document.createElement('img');
-                    img.src = src; img.className = 'stamp-btn';
-                    img.onclick = function() { applyStamp(this.src); };
-                    stampList.appendChild(img);
-                });
-            }
+        // TODOリストの生成
+        const todoList = document.getElementById('todo-list');
+        todoList.innerHTML = '';
+        totalTasksCount = data.tasks ? data.tasks.length : 0;
+        completedCount = 0;
+
+        if (data.tasks) {
+            data.tasks.forEach((t, index) => {
+                const isDone = completedTasksStatus[index] === true;
+                if (isDone) completedCount++;
+
+                const div = document.createElement('div');
+                div.className = `task-item ${isDone ? 'done' : ''}`;
+                div.onclick = function() { completeTask(this, index); };
+                div.innerHTML = `
+                    <span class="text-line"><ruby>${t.kanji}<rt>${t.yomi}</rt></ruby>${t.suffix}</span>
+                    <div class="check-btn">${isDone ? '✅' : ''}</div>
+                `;
+                todoList.appendChild(div);
+            });
+        }
+
+        // スタンプリストの生成
+        const stampList = document.getElementById('stamp-list');
+        stampList.innerHTML = '';
+        if (data.stamps) {
+            data.stamps.forEach(src => {
+                const img = document.createElement('img');
+                img.src = src; img.className = 'stamp-btn';
+                img.onclick = function() { applyStamp(this.src); };
+                stampList.appendChild(img);
+            });
+        }
+
+        // 全タスク完了ならスタンプエリアを表示
+        if (completedCount === totalTasksCount && totalTasksCount > 0) {
+            document.getElementById('reward-area').style.display = 'block';
+        } else {
+            document.getElementById('reward-area').style.display = 'none';
+        }
+    });
+
+    // カレンダーの生成
+    const calGrid = document.getElementById('calendar-grid');
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+    const lastDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    document.getElementById('cal-month-title').innerText = `${now.getFullYear()}年 ${now.getMonth()+1}月`;
+    for (let i = 0; i < firstDay; i++) calGrid.appendChild(document.createElement('div'));
+    for (let d = 1; d <= lastDate; d++) {
+        const dayDiv = document.createElement('div');
+        dayDiv.className = 'calendar-day';
+        dayDiv.id = 'day-' + d;
+        dayDiv.innerHTML = `<span class="day-num">${d}</span>`;
+        calGrid.appendChild(dayDiv);
+    }
+
+    // タスク完了処理
+    function completeTask(element, index) {
+        if (element.classList.contains('done')) return;
+
+        // Firebaseに保存（これで閉じても消えなくなります）
+        completedTasksStatus[index] = true;
+        db.ref('progress/' + todayKey).set(completedTasksStatus);
+
+        // 音を鳴らす
+        const isLast = (completedCount + 1) === totalTasksCount;
+        if (isLast) {
+            allClearSound.play();
+        } else {
+            completeSound.play();
+        }
+
+        // 褒め言葉の表示（アラートなし）
+        let word = praiseWords[completedCount % praiseWords.length];
+        if (isLast) word = "🌸 ぜんぶ できたね！ 🌸<br>さいこう！";
+
+        const container = document.getElementById('praise-container');
+        const text = document.getElementById('praise-text');
+        text.innerHTML = word;
+        container.style.display = 'block';
+
+        confetti({ 
+            particleCount: isLast ? 400 : 150, 
+            spread: 80, origin: { y: 0.6 }, 
+            colors: ['#FF69B4', '#FFB6C1', '#FF1493'] 
         });
 
-        // カレンダー自動生成（中略せずそのまま表示）
-        const calGrid = document.getElementById('calendar-grid');
-        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
-        const lastDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        document.getElementById('cal-month-title').innerText = `${now.getFullYear()}年 ${now.getMonth()+1}月`;
-        for (let i = 0; i < firstDay; i++) calGrid.appendChild(document.createElement('div'));
-        for (let d = 1; d <= lastDate; d++) {
-            const dayDiv = document.createElement('div');
-            const dKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-            const dateObj = new Date(now.getFullYear(), now.getMonth(), d);
-            dayDiv.className = 'calendar-day';
-            if (dateObj.getDay() === 0 || holidays[dKey]) dayDiv.classList.add('is-holiday');
-            if (dateObj.getDay() === 6) dayDiv.classList.add('sat');
-            dayDiv.id = 'day-' + d;
-            dayDiv.innerHTML = `<span class="day-num">${d}</span>${holidays[dKey] ? `<span class="holiday-name-cal">${holidays[dKey]}</span>` : ''}`;
-            calGrid.appendChild(dayDiv);
-        }
+        setTimeout(() => { container.style.display = 'none'; }, 2000);
+    }
 
-        function completeTask(element) {
-            if (element.classList.contains('done')) return;
-            element.classList.add('done');
-            element.querySelector('.check-btn').innerHTML = '✅';
-            
-            let word = praiseWords[completedCount % praiseWords.length];
-            completedCount++;
-            if (completedCount === totalTasksCount) word = "ぜんぶ できたね！<br>さいこう！";
-
-            const container = document.getElementById('praise-container');
-            const text = document.getElementById('praise-text');
-            text.innerHTML = word;
-            container.style.display = 'block';
-
-            confetti({ particleCount: completedCount === totalTasksCount ? 300 : 100, spread: 70, origin: { y: 0.6 }, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
-
-            setTimeout(() => { 
-                container.style.display = 'none'; 
-                if (completedCount === totalTasksCount) {
-                    document.getElementById('reward-area').style.display = 'block';
-                    document.getElementById('stamp-select').scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-            }, 1600);
-        }
-
-
-        // applyStamp関数を以下のように書き換えてください
-        function applyStamp(imageSrc) {
-            const todayCell = document.getElementById('day-' + todayDate);
-            todayCell.innerHTML += `<img src="${imageSrc}" class="stamped-img">`;
-    
-    // --- 追加：親に知らせるためのデータを送る ---
-    db.ref('last_stamp').set({
-        time: new Date().getTime(),
-        date: todayDate
-    });
-    // ----------------------------------------
-
-    confetti({ particleCount: 200, spread: 100, origin: { y: 0.8 }, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
-    setTimeout(() => { alert('よくがんばりました！'); document.getElementById('stamp-select').style.display = 'none'; }, 400);
-}
+    // スタンプを押した時の処理（アラートなし）
+    function applyStamp(imageSrc) {
+        const todayCell = document.getElementById('day-' + todayDate);
+        todayCell.innerHTML += `<img src="${imageSrc}" class="stamped-img">`;
         
-    </script>
+        db.ref('last_stamp').set({ time: new Date().getTime(), date: todayDate });
+
+        const container = document.getElementById('praise-container');
+        const text = document.getElementById('praise-text');
+        text.innerHTML = "<span style='font-size:1.2em;'>🌸 よくがんばりました！ 🌸</span><br>あしたも たのしみだね！";
+        container.style.display = 'block';
+        
+        allClearSound.play();
+        document.getElementById('stamp-select').style.display = 'none';
+        
+        confetti({ particleCount: 250, spread: 100, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
+        
+        setTimeout(() => { container.style.display = 'none'; }, 4000);
+    }
+</script>
+        
+
+
 </body>
 </html>
