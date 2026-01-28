@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>こどもTODOアプリ</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-database-compat.js"></script>
+    <style>
+        :root { --main-pink: #FF80AB; --sub-blue: #4FC3F7; --bg-yellow: #FFF9C4; }
+        body {
+            font-family: 'Hiragino Maru Gothic ProN', 'Meiryo', sans-serif;
+            background-color: var(--bg-yellow);
+            background-image: radial-gradient(#FFEB3B 2px, transparent 2px);
+            background-size: 30px 30px;
+            margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; color: #444;
+        }
+        ruby { ruby-position: over; ruby-align: center; }
+        rt { font-size: 0.4em; color: #777; font-weight: normal; transform: translateY(-2px); }
+        .header-title { font-size: 1.8rem; color: #FF4081; text-shadow: 2px 2px 0 white; margin: 10px 0; text-align: center; line-height: 1.6; }
+        .holiday-label { font-size: 1.2rem; color: #f44336; display: block; }
+        .todo-container {
+            background: white; border-radius: 35px; padding: 10px 20px;
+            box-shadow: 0 10px 0 #FFD54F; width: 95%; max-width: 500px;
+            border: 6px solid var(--main-pink); margin-bottom: 30px;
+        }
+        .task-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 2px dashed #FFD1DC; cursor: pointer; }
+        .task-item:last-child { border-bottom: none; }
+        .task-item.done { opacity: 0.3; }
+        .text-line { font-size: 1.6rem; font-weight: bold; display: flex; align-items: baseline; line-height: 1.5; }
+        .check-btn { width: 45px; height: 45px; border-radius: 50%; border: 4px solid var(--main-pink); background: #FFF; font-size: 1.8rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        #praise-container { display: none; position: fixed; top: 35%; left: 50%; transform: translate(-50%, -50%); z-index: 1000; background: white; padding: 25px 35px; border-radius: 50px; border: 8px solid #FF1493; box-shadow: 0 15px 40px rgba(0,0,0,0.2); text-align: center; width: 70%; max-width: 320px; }
+        #praise-text { font-size: 2.2rem; color: #FF1493; font-weight: bold; }
+        #reward-area { display: none; width: 100%; max-width: 550px; }
+        #stamp-select { background: #E1F5FE; padding: 20px; border-radius: 40px; border: 6px solid var(--sub-blue); margin-bottom: 30px; text-align: center; }
+        .stamp-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+        .stamp-btn { width: 90px; height: 90px; cursor: pointer; border-radius: 50%; background: white; border: 4px solid #fff; box-shadow: 0 5px 10px rgba(0,0,0,0.1); }
+        .calendar-container { background: white; border-radius: 30px; padding: 15px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); border: 6px solid #81C784; margin-bottom: 50px; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+        .weekday { font-size: 0.9rem; font-weight: bold; padding: 5px 0; text-align: center; border-radius: 5px; }
+        .sun, .is-holiday { color: #f44336; background: #ffebee; }
+        .sat { color: #2196f3; background: #e3f2fd; }
+        .calendar-day { aspect-ratio: 1/1; border: 1px solid #EEE; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1rem; font-weight: bold; position: relative; }
+        .day-num { position: absolute; top: 2px; }
+        .holiday-name-cal { font-size: 0.5rem; color: #f44336; position: absolute; bottom: 1px; transform: scale(0.8); width: 100%; text-align: center; }
+        .stamped-img { width: 90%; height: 90%; object-fit: contain; position: absolute; z-index: 2; }
+    </style>
+</head>
+<body>
+
+    <h1 class="header-title" id="today-title">読み込み中...</h1>
+
+    <div class="todo-container" id="todo-list">
+        <p style="text-align:center;">TODOを よみこんでいます...</p>
+    </div>
+
+    <div id="praise-container"><div id="praise-text"></div></div>
+
+    <div id="reward-area">
+        <div id="stamp-select">
+            <h2 style="font-size: 1.4rem; color: #0288D1; margin: 0 0 15px 0;">✨ぜんぶ できたね！スタンプをおそう！✨</h2>
+            <div class="stamp-list" id="stamp-list"></div>
+        </div>
+        <div class="calendar-container">
+            <div id="cal-month-title" style="font-weight:bold; color:#388E3C; margin-bottom:10px;"></div>
+            <div class="calendar-grid" id="calendar-grid">
+                <div class="weekday sun"><ruby>日<rt>にち</rt></ruby></div>
+                <div class="weekday">月</div><div class="weekday">火</div><div class="weekday">水</div>
+                <div class="weekday">木</div><div class="weekday">金</div><div class="weekday sat">土</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ★ admin.htmlと同じ設定をここに貼り付けてください ★
+        const firebaseConfig = {
+            apiKey: "AIzaSyDSNVTpCWpGHaNlVxqwsA6noBgPByvXFj4",
+            authDomain: "mykids-todo.firebaseapp.com",
+            databaseURL: "https://mykids-todo-default-rtdb.firebaseio.com",
+            projectId: "mykids-todo",
+            storageBucket: "mykids-todo.firebasestorage.app",
+            messagingSenderId: "694571064466",
+            appId: "1:694571064466:web:1584b092c3b60b81db5a4b",
+            measurementId: "G-RQERT58PHR"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        const praiseWords = ["すごいね！", "やったね！", "いいね！", "花丸！", "さすが！", "頑張ってるね！", "かっこいい！", "素敵だね！"];
+        const holidays = { "2026-01-01": "元日", "2026-01-12": "成人の日", "2026-02-11": "建国記念の日" };
+        
+        let completedCount = 0;
+        let totalTasksCount = 0;
+        const now = new Date();
+        const todayDate = now.getDate();
+
+        // 初期表示設定（日付タイトル）
+        const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+        let titleHtml = `${now.getMonth()+1}<ruby>月<rt>がつ</rt></ruby>${now.getDate()}<ruby>日<rt>にち</rt></ruby>（${weekdays[now.getDay()]}）の<ruby>予定<rt>よてい</rt></ruby>`;
+        if (holidays[todayKey]) titleHtml += `<span class="holiday-label">（${holidays[todayKey]}）</span>`;
+        document.getElementById('today-title').innerHTML = titleHtml;
+
+        // Firebaseから設定を読み込む
+        db.ref('settings').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (!data) return;
+
+            // TODOリストの生成
+            const todoList = document.getElementById('todo-list');
+            todoList.innerHTML = '';
+            completedCount = 0;
+            totalTasksCount = data.tasks ? data.tasks.length : 0;
+
+            if (data.tasks) {
+                data.tasks.forEach(t => {
+                    const div = document.createElement('div');
+                    div.className = 'task-item';
+                    div.onclick = function() { completeTask(this); };
+                    div.innerHTML = `<span class="text-line"><ruby>${t.kanji}<rt>${t.yomi}</rt></ruby>${t.suffix}</span><div class="check-btn"></div>`;
+                    todoList.appendChild(div);
+                });
+            }
+
+            // スタンプリストの生成
+            const stampList = document.getElementById('stamp-list');
+            stampList.innerHTML = '';
+            if (data.stamps) {
+                data.stamps.forEach(src => {
+                    const img = document.createElement('img');
+                    img.src = src; img.className = 'stamp-btn';
+                    img.onclick = function() { applyStamp(this.src); };
+                    stampList.appendChild(img);
+                });
+            }
+        });
+
+        // カレンダー自動生成（中略せずそのまま表示）
+        const calGrid = document.getElementById('calendar-grid');
+        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+        const lastDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        document.getElementById('cal-month-title').innerText = `${now.getFullYear()}年 ${now.getMonth()+1}月`;
+        for (let i = 0; i < firstDay; i++) calGrid.appendChild(document.createElement('div'));
+        for (let d = 1; d <= lastDate; d++) {
+            const dayDiv = document.createElement('div');
+            const dKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const dateObj = new Date(now.getFullYear(), now.getMonth(), d);
+            dayDiv.className = 'calendar-day';
+            if (dateObj.getDay() === 0 || holidays[dKey]) dayDiv.classList.add('is-holiday');
+            if (dateObj.getDay() === 6) dayDiv.classList.add('sat');
+            dayDiv.id = 'day-' + d;
+            dayDiv.innerHTML = `<span class="day-num">${d}</span>${holidays[dKey] ? `<span class="holiday-name-cal">${holidays[dKey]}</span>` : ''}`;
+            calGrid.appendChild(dayDiv);
+        }
+
+        function completeTask(element) {
+            if (element.classList.contains('done')) return;
+            element.classList.add('done');
+            element.querySelector('.check-btn').innerHTML = '✅';
+            
+            let word = praiseWords[completedCount % praiseWords.length];
+            completedCount++;
+            if (completedCount === totalTasksCount) word = "ぜんぶ できたね！<br>さいこう！";
+
+            const container = document.getElementById('praise-container');
+            const text = document.getElementById('praise-text');
+            text.innerHTML = word;
+            container.style.display = 'block';
+
+            confetti({ particleCount: completedCount === totalTasksCount ? 300 : 100, spread: 70, origin: { y: 0.6 }, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
+
+            setTimeout(() => { 
+                container.style.display = 'none'; 
+                if (completedCount === totalTasksCount) {
+                    document.getElementById('reward-area').style.display = 'block';
+                    document.getElementById('stamp-select').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }, 1600);
+        }
+
+
+        // applyStamp関数を以下のように書き換えてください
+        function applyStamp(imageSrc) {
+            const todayCell = document.getElementById('day-' + todayDate);
+            todayCell.innerHTML += `<img src="${imageSrc}" class="stamped-img">`;
+    
+    // --- 追加：親に知らせるためのデータを送る ---
+    db.ref('last_stamp').set({
+        time: new Date().getTime(),
+        date: todayDate
+    });
+    // ----------------------------------------
+
+    confetti({ particleCount: 200, spread: 100, origin: { y: 0.8 }, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
+    setTimeout(() => { alert('よくがんばりました！'); document.getElementById('stamp-select').style.display = 'none'; }, 400);
+}
+        
+    </script>
+</body>
+</html>

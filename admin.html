@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>親用：らくらく編集画面</title>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-database-compat.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 15px; background: #eceff1; color: #333; line-height: 1.6; }
+        .card { background: white; padding: 20px; border-radius: 20px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { font-size: 1.5rem; text-align: center; color: #FF4081; }
+        h2 { font-size: 1.1rem; border-left: 5px solid #FF4081; padding-left: 10px; margin-bottom: 15px; }
+        
+        .input-group { background: #f9f9f9; padding: 15px; border-radius: 10px; margin-bottom: 10px; border: 1px solid #ddd; position: relative; }
+        input[type="text"] { width: 100%; padding: 12px; margin: 8px 0; border: 2px solid #ddd; border-radius: 8px; font-size: 1rem; box-sizing: border-box; }
+        input[type="text"]:focus { border-color: #FF4081; outline: none; }
+        
+        .hint { font-size: 0.8rem; color: #666; margin-bottom: 5px; }
+        .btn { background: #FF4081; color: white; border: none; padding: 12px 20px; border-radius: 10px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1rem; margin-top: 10px; }
+        .add-btn { background: #4FC3F7; margin-bottom: 20px; }
+        .delete-btn { background: #ff5252; width: auto; padding: 5px 15px; position: absolute; top: -10px; right: 10px; font-size: 0.8rem; }
+        
+        .preview { font-size: 1.2rem; background: #fffde7; padding: 10px; border-radius: 5px; border: 1px dashed #fbc02d; margin-top: 5px; min-height: 1.5rem; }
+        ruby rt { font-size: 0.5em; color: #777; }
+    </style>
+</head>
+<body>
+
+    <h1>TODO エディタ</h1>
+
+    <div class="card">
+        <h2>① TODOをきめる</h2>
+        <p class="hint">例：顔(かお)を洗う / 宿題(しゅくだい)をやる</p>
+        <div id="task-inputs"></div>
+        <button class="btn add-btn" onclick="addTaskInput()">＋ 項目をふやす</button>
+    </div>
+
+    <div class="card">
+        <h2>② スタンプ画像URL</h2>
+        <div id="stamp-inputs"></div>
+        <button class="btn add-btn" onclick="addStampInput()">＋ スタンプをふやす</button>
+    </div>
+
+    <button class="btn" style="background:#4CAF50; font-size: 1.4rem; padding: 20px;" onclick="saveData()">内容をすべて保存する！</button>
+
+    <script>
+        // ★ここにあなたのFirebase設定を貼り付けてください★
+        const firebaseConfig = {
+            apiKey: "AIzaSyDSNVTpCWpGHaNlVxqwsA6noBgPByvXFj4",
+            authDomain: "mykids-todo.firebaseapp.com",
+            databaseURL: "https://mykids-todo-default-rtdb.firebaseio.com",
+            projectId: "mykids-todo",
+            storageBucket: "mykids-todo.firebasestorage.app",
+            messagingSenderId: "694571064466",
+            appId: "1:694571064466:web:1584b092c3b60b81db5a4b",
+            measurementId: "G-RQERT58PHR"
+        };        
+
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // データの初期読み込み
+        db.ref('settings').once('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                if (data.tasks) data.tasks.forEach(t => {
+                    const format = t.yomi ? `${t.kanji}(${t.yomi})${t.suffix}` : t.kanji + t.suffix;
+                    addTaskInput(format);
+                });
+                if (data.stamps) data.stamps.forEach(s => addStampInput(s));
+            } else {
+                addTaskInput();
+                addStampInput();
+            }
+        });
+
+// --- 追加：子供のスタンプを監視する機能 ---
+
+// 通知音を鳴らしたい場合は、以下の1行を追加（お好みの音源URLに変えられます）
+const notifySound = new Audio('https://actions.google.com/sounds/v1/cartoon/clime_up_the_ladder.ogg');
+
+db.ref('last_stamp').on('value', (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+
+    // ページを開いた直後ではなく、新しい書き込みがあった時だけ通知
+    const now = new Date().getTime();
+    if (now - data.time < 5000) { // 5秒以内の更新なら通知
+        notifySound.play(); // 音を鳴らす
+        
+        // ブラウザの通知機能（またはアラート）
+        if (Notification.permission === "granted") {
+            new Notification("やったね！", { body: "お子様がスタンプを押しました！" });
+        } else {
+            alert("✨ お子様がスタンプを押しましたよ！ ✨");
+        }
+    }
+});
+
+// ブラウザ通知の許可を求めるボタン（ページ上部などに追加すると良いです）
+function requestNotification() {
+    Notification.requestPermission();
+}
+// ----------------------------------------
+
+        // タスク入力欄の追加
+        function addTaskInput(text = '') {
+            const container = document.getElementById('task-inputs');
+            const div = document.createElement('div');
+            div.className = 'input-group';
+            div.innerHTML = `
+                <button class="btn delete-btn" onclick="this.parentElement.remove()">消す</button>
+                <input type="text" placeholder="例：漢字(ふりがな)おわり" value="${text}" oninput="updatePreview(this)">
+                <div class="preview">プレビュー：<span></span></div>
+            `;
+            container.appendChild(div);
+            updatePreview(div.querySelector('input'));
+        }
+
+        // プレビューの更新
+        function updatePreview(input) {
+            const span = input.parentElement.querySelector('.preview span');
+            const parsed = parseTask(input.value);
+            if (parsed.kanji) {
+                span.innerHTML = `<ruby>${parsed.kanji}<rt>${parsed.yomi}</rt></ruby>${parsed.suffix}`;
+            } else {
+                span.innerHTML = parsed.suffix;
+            }
+        }
+
+        // 入力文字列を解析する関数
+        function parseTask(str) {
+            const match = str.match(/^(.*?)\((.*?)\)(.*)$/);
+            if (match) {
+                return { kanji: match[1], yomi: match[2], suffix: match[3] };
+            }
+            return { kanji: '', yomi: '', suffix: str };
+        }
+
+        function addStampInput(val = '') {
+            const container = document.getElementById('stamp-inputs');
+            const div = document.createElement('div');
+            div.className = 'input-group';
+            div.innerHTML = `
+                <button class="btn delete-btn" onclick="this.parentElement.remove()">消す</button>
+                <input type="text" placeholder="画像のURL" value="${val}">
+            `;
+            container.appendChild(div);
+        }
+
+        function saveData() {
+            const tasks = [];
+            document.querySelectorAll('#task-inputs input').forEach(input => {
+                if(input.value) tasks.push(parseTask(input.value));
+            });
+
+            const stamps = [];
+            document.querySelectorAll('#stamp-inputs input').forEach(input => {
+                if(input.value) stamps.push(input.value);
+            });
+
+            db.ref('settings').set({ tasks, stamps })
+                .then(() => alert('保存できました！子供の画面に送りました。'))
+                .catch(e => alert('エラー: ' + e.message));
+        }
+    </script>
+</body>
+</html>
+
+       
