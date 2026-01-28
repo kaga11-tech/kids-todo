@@ -85,151 +85,142 @@
             measurementId: "G-RQERT58PHR"
         };
 
-    // Firebaseの初期化
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
 
-    // 音楽の準備（フリー音源）
-    const completeSound = new Audio('https://actions.google.com/sounds/v1/cartoon/clime_up_the_ladder.ogg');
-    const allClearSound = new Audio('https://actions.google.com/sounds/v1/cartoon/congrats.ogg');
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
 
-    const praiseWords = ["すごいね！", "やったね！", "いいね！", "花丸！", "さすが！", "頑張ってるね！", "かっこいい！", "素敵だね！"];
-    const holidays = { "2026-01-01": "元日", "2026-01-12": "成人の日", "2026-02-11": "建国記念の日" };
-    
-    let completedCount = 0;
-    let totalTasksCount = 0;
-    let completedTasksStatus = {}; 
-    const now = new Date();
-    const todayDate = now.getDate();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+        // 音楽の準備
+        const completeSound = new Audio('https://actions.google.com/sounds/v1/cartoon/clime_up_the_ladder.ogg');
+        const allClearSound = new Audio('https://actions.google.com/sounds/v1/cartoon/congrats.ogg');
 
-    // 日付タイトルの表示
-    const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-    let titleHtml = `${now.getMonth()+1}<ruby>月<rt>がつ</rt></ruby>${now.getDate()}<ruby>日<rt>にち</rt></ruby>（${weekdays[now.getDay()]}）の<ruby>予定<rt>よてい</rt></ruby>`;
-    if (holidays[todayKey]) titleHtml += `<span class="holiday-label">（${holidays[todayKey]}）</span>`;
-    document.getElementById('today-title').innerHTML = titleHtml;
+        const praiseWords = ["すごいね！", "やったね！", "いいね！", "花丸！", "さすが！", "かっこいい！"];
+        const now = new Date();
+        const todayDate = now.getDate();
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
 
-    // 1. Firebaseから設定と「今日の進み具合」をリアルタイムに読み込む
-    db.ref().on('value', (snapshot) => {
-        const allData = snapshot.val();
-        if (!allData) return;
+        let totalTasksCount = 0;
+        let completedCount = 0;
+        let completedTasksStatus = {};
 
-        const data = allData.settings;
-        const progress = allData.progress ? allData.progress[todayKey] : null;
-        completedTasksStatus = progress || {};
+        // 日付タイトルの表示
+        const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+        document.getElementById('today-title').innerHTML = `${now.getMonth()+1}月${now.getDate()}日（${weekdays[now.getDay()]}）のよてい`;
 
-        // TODOリストの生成
-        const todoList = document.getElementById('todo-list');
-        todoList.innerHTML = '';
-        totalTasksCount = data.tasks ? data.tasks.length : 0;
-        completedCount = 0;
+        // カレンダーの枠組みを先に作る
+        const calGrid = document.getElementById('calendar-grid');
+        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+        const lastDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        document.getElementById('cal-month-title').innerText = `${now.getFullYear()}年 ${now.getMonth()+1}月`;
+        for (let i = 0; i < firstDay; i++) calGrid.appendChild(document.createElement('div'));
+        for (let d = 1; d <= lastDate; d++) {
+            const dayDiv = document.createElement('div');
+            dayDiv.className = 'calendar-day';
+            dayDiv.id = 'day-' + d;
+            dayDiv.innerHTML = `<span class="day-num">${d}</span>`;
+            calGrid.appendChild(dayDiv);
+        }
 
-        if (data.tasks) {
-            data.tasks.forEach((t, index) => {
-                const isDone = completedTasksStatus[index] === true;
-                if (isDone) completedCount++;
+        // Firebaseデータの読み込み（TODO、スタンプ履歴、スタンプ設定）
+        db.ref().on('value', (snapshot) => {
+            const allData = snapshot.val();
+            if (!allData) return;
 
-                const div = document.createElement('div');
-                div.className = `task-item ${isDone ? 'done' : ''}`;
-                div.onclick = function() { completeTask(this, index); };
-                div.innerHTML = `
-                    <span class="text-line"><ruby>${t.kanji}<rt>${t.yomi}</rt></ruby>${t.suffix}</span>
-                    <div class="check-btn">${isDone ? '✅' : ''}</div>
-                `;
-                todoList.appendChild(div);
+            const settings = allData.settings;
+            const progress = allData.progress ? allData.progress[todayKey] : null;
+            const stampHistory = allData.stamp_history || {};
+            completedTasksStatus = progress || {};
+
+            // 1. カレンダーのスタンプ復元
+            Object.keys(stampHistory).forEach(day => {
+                const dayCell = document.getElementById('day-' + day);
+                if (dayCell) {
+                    const existing = dayCell.querySelector('.stamped-img');
+                    if (!existing) {
+                        dayCell.innerHTML += `<img src="${stampHistory[day]}" class="stamped-img">`;
+                    }
+                }
             });
-        }
 
-        // スタンプリストの生成
-        const stampList = document.getElementById('stamp-list');
-        stampList.innerHTML = '';
-        if (data.stamps) {
-            data.stamps.forEach(src => {
-                const img = document.createElement('img');
-                img.src = src; img.className = 'stamp-btn';
-                img.onclick = function() { applyStamp(this.src); };
-                stampList.appendChild(img);
-            });
-        }
+            // 2. TODOリストの生成
+            const todoList = document.getElementById('todo-list');
+            todoList.innerHTML = '';
+            totalTasksCount = settings.tasks ? settings.tasks.length : 0;
+            completedCount = 0;
 
-        // 全タスク完了ならスタンプエリアを表示
-        if (completedCount === totalTasksCount && totalTasksCount > 0) {
-            document.getElementById('reward-area').style.display = 'block';
-        } else {
-            document.getElementById('reward-area').style.display = 'none';
-        }
-    });
+            if (settings.tasks) {
+                settings.tasks.forEach((t, index) => {
+                    const isDone = completedTasksStatus[index] === true;
+                    if (isDone) completedCount++;
+                    const div = document.createElement('div');
+                    div.className = `task-item ${isDone ? 'done' : ''}`;
+                    div.onclick = function() { completeTask(this, index); };
+                    div.innerHTML = `<span class="text-line"><ruby>${t.kanji}<rt>${t.yomi}</rt></ruby>${t.suffix}</span><div class="check-btn">${isDone ? '✅' : ''}</div>`;
+                    todoList.appendChild(div);
+                });
+            }
 
-    // カレンダーの生成
-    const calGrid = document.getElementById('calendar-grid');
-    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
-    const lastDate = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    document.getElementById('cal-month-title').innerText = `${now.getFullYear()}年 ${now.getMonth()+1}月`;
-    for (let i = 0; i < firstDay; i++) calGrid.appendChild(document.createElement('div'));
-    for (let d = 1; d <= lastDate; d++) {
-        const dayDiv = document.createElement('div');
-        dayDiv.className = 'calendar-day';
-        dayDiv.id = 'day-' + d;
-        dayDiv.innerHTML = `<span class="day-num">${d}</span>`;
-        calGrid.appendChild(dayDiv);
-    }
+            // 3. スタンプ選択肢の生成
+            const stampListContainer = document.getElementById('stamp-list');
+            stampListContainer.innerHTML = '';
+            if (settings.stamps) {
+                settings.stamps.forEach(src => {
+                    const img = document.createElement('img');
+                    img.src = src; img.className = 'stamp-btn';
+                    img.onclick = function() { applyStamp(this.src); };
+                    stampListContainer.appendChild(img);
+                });
+            }
 
-    // タスク完了処理
-    function completeTask(element, index) {
-        if (element.classList.contains('done')) return;
-
-        // Firebaseに保存（これで閉じても消えなくなります）
-        completedTasksStatus[index] = true;
-        db.ref('progress/' + todayKey).set(completedTasksStatus);
-
-        // 音を鳴らす
-        const isLast = (completedCount + 1) === totalTasksCount;
-        if (isLast) {
-            allClearSound.play();
-        } else {
-            completeSound.play();
-        }
-
-        // 褒め言葉の表示（アラートなし）
-        let word = praiseWords[completedCount % praiseWords.length];
-        if (isLast) word = "🌸 ぜんぶ できたね！ 🌸<br>さいこう！";
-
-        const container = document.getElementById('praise-container');
-        const text = document.getElementById('praise-text');
-        text.innerHTML = word;
-        container.style.display = 'block';
-
-        confetti({ 
-            particleCount: isLast ? 400 : 150, 
-            spread: 80, origin: { y: 0.6 }, 
-            colors: ['#FF69B4', '#FFB6C1', '#FF1493'] 
+            // 全完了ならスタンプエリアを表示
+            if (completedCount === totalTasksCount && totalTasksCount > 0) {
+                document.getElementById('reward-area').style.display = 'block';
+            } else {
+                document.getElementById('reward-area').style.display = 'none';
+            }
         });
 
-        setTimeout(() => { container.style.display = 'none'; }, 2000);
-    }
+        function completeTask(element, index) {
+            if (element.classList.contains('done')) return;
+            
+            // Firebaseに保存
+            completedTasksStatus[index] = true;
+            db.ref('progress/' + todayKey).set(completedTasksStatus);
 
-    // スタンプを押した時の処理（アラートなし）
-    function applyStamp(imageSrc) {
-        const todayCell = document.getElementById('day-' + todayDate);
-        todayCell.innerHTML += `<img src="${imageSrc}" class="stamped-img">`;
-        
-        db.ref('last_stamp').set({ time: new Date().getTime(), date: todayDate });
+            const isLast = (completedCount + 1) === totalTasksCount;
+            if (isLast) allClearSound.play(); else completeSound.play();
 
-        const container = document.getElementById('praise-container');
-        const text = document.getElementById('praise-text');
-        text.innerHTML = "<span style='font-size:1.2em;'>🌸 よくがんばりました！ 🌸</span><br>あしたも たのしみだね！";
-        container.style.display = 'block';
-        
-        allClearSound.play();
-        document.getElementById('stamp-select').style.display = 'none';
-        
-        confetti({ particleCount: 250, spread: 100, colors: ['#FF69B4', '#FFB6C1', '#FF1493'] });
-        
-        setTimeout(() => { container.style.display = 'none'; }, 4000);
-    }
-</script>
-        
+            // 褒め言葉演出
+            showPraise(isLast ? "🌸 ぜんぶ できたね！ 🌸<br>さいこう！" : praiseWords[Math.floor(Math.random()*praiseWords.length)]);
+            confetti({ particleCount: isLast ? 400 : 150, spread: 80, origin: { y: 0.6 } });
+        }
 
+        function applyStamp(imageSrc) {
+            db.ref('stamp_history/' + todayDate).set(imageSrc);
+            db.ref('last_stamp').set({ time: new Date().getTime(), date: todayDate });
+            
+            allClearSound.play();
+            showPraise("🌸 よくがんばりました！ 🌸<br><span style='font-size:0.5em;'>あしたも たのしみ！</span>");
+            document.getElementById('stamp-select').style.display = 'none';
+            confetti({ particleCount: 300, spread: 100 });
+            setTimeout(() => { document.getElementById('praise-container').style.display = 'none'; }, 4000);
+        }
 
+        function showPraise(msg) {
+            const container = document.getElementById('praise-container');
+            document.getElementById('praise-text').innerHTML = msg;
+            container.style.display = 'block';
+            if (msg.indexOf("がんばりました") === -1) {
+                setTimeout(() => { container.style.display = 'none'; }, 2000);
+            }
+        }
+
+        // 音を出すための「最初の一回タップ」おまじない
+        document.body.addEventListener('click', () => {
+            completeSound.play().then(() => { completeSound.pause(); }).catch(e => {});
+            allClearSound.play().then(() => { allClearSound.pause(); }).catch(e => {});
+        }, { once: true });
+    </script>
 </body>
 </html>
+
+
